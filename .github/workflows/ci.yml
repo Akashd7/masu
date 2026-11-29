@@ -69,9 +69,11 @@ jobs:
           masu --version
       - name: Boot GNOME Shell with Masu
         run: |
-          # GNOME Shell needs a system bus (containers have none); logind itself can be absent.
+          # GNOME Shell needs a system bus (containers have none). Without /run/systemd/seats
+          # it uses its no-logind code path instead of waiting for systemd-logind.
           mkdir -p /run/dbus
           dbus-daemon --system --fork
+          rm -rf /run/systemd/seats
           useradd -m tester
           cp -r tests /home/tester/tests
           chown -R tester: /home/tester

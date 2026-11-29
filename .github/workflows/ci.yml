@@ -63,7 +63,7 @@ jobs:
       - name: Install the .deb and a headless GNOME Shell
         run: |
           apt-get install -y --no-install-recommends ./dist/masu_*_all.deb \
-            dbus libgl1-mesa-dri fonts-cantarell
+            dbus gjs libgl1-mesa-dri fonts-cantarell
           gnome-shell --version
           dpkg -L masu
           masu --version

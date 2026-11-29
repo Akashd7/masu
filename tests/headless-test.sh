@@ -8,6 +8,7 @@
 #            without it the system-installed extension (from the .deb) is tested
 #   --prefs  also open the settings window and screenshot it
 #
+# MASU_TEST_DEMO="" uses your real accounts instead of demo data.
 # Nothing touches your real session: the shell gets its own XDG dirs, runtime
 # dir, D-Bus session and the keyfile GSettings backend.
 set -u
@@ -49,7 +50,7 @@ echo "gnome-shell $(gnome-shell --version 2>/dev/null) ${FLAGS[*]}"
 
 env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   XDG_RUNTIME_DIR="$T/run" XDG_DATA_HOME="$T/data" XDG_CONFIG_HOME="$T/config" XDG_CACHE_HOME="$T/cache" \
-  GSETTINGS_BACKEND=keyfile MASU_DEMO=1 SHOT_DIR="$OUT/shots" SHOT_UUID="$UUID" SHOT_PREFS="$PREFS" \
+  GSETTINGS_BACKEND=keyfile MASU_DEMO="${MASU_TEST_DEMO-1}" SHOT_DIR="$OUT/shots" SHOT_UUID="$UUID" SHOT_PREFS="$PREFS" \
   timeout 100 dbus-run-session -- gnome-shell "${FLAGS[@]}" > "$OUT/shell.log" 2>&1 &
 PID=$!
 for _ in $(seq 1 95); do [ -f "$OUT/shots/done" ] && break; sleep 1; done

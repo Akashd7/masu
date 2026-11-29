@@ -51,10 +51,10 @@ Download the files from the [latest release](https://github.com/akashd7/masu/rel
 **Ubuntu / Debian**
 
 ```bash
-sudo apt install ./masu_1.0.0_all.deb
+sudo apt install ./masu_1.1.0_all.deb
 ```
 
-**Other distributions** (needs `python3`)
+**Other distributions**
 
 ```bash
 gnome-extensions install --force masu@akashd7.github.io.shell-extension.zip
@@ -66,7 +66,7 @@ Then **log out and back in** (GNOME on Wayland only loads new extensions at logi
 gnome-extensions enable masu@akashd7.github.io
 ```
 
-Requirements: GNOME Shell 46 or newer (Ubuntu 24.04 and later, Fedora 40 and later), Python 3.8+, and Claude Code and/or the Claude desktop app.
+Requirements: GNOME Shell 46 or newer (Ubuntu 24.04 and later, Fedora 40 and later), and Claude Code and/or the Claude desktop app. Nothing else to install.
 
 ## Accounts
 
@@ -95,7 +95,7 @@ Limits belong to the account, not the app: each account's numbers include everyt
 | Claude Code login | Masu reads the token in `<folder>/.credentials.json` and asks `api.anthropic.com/api/oauth/usage`, the same endpoint behind Claude Code's `/usage`. | Every 3 minutes (configurable). |
 | Claude desktop app | Masu reads `~/.config/Claude/plan-usage-history.json`, where the app records your usage about every 15 minutes while it is open. Reset times are worked out from that history and marked **est.** | About 15 minutes, while the app is open. |
 
-The extension itself never touches tokens. A small Python helper (`masu_fetch.py`) collects the numbers and writes them to `~/.cache/masu/usage.json`, and the extension draws them.
+Everything is plain GJS (GNOME's JavaScript): `lib/usage.js` collects the numbers asynchronously and caches them in `~/.cache/masu/usage.json`, and the extension draws them. The `masu` command uses the same code.
 
 ## Privacy and security
 
@@ -128,7 +128,7 @@ masu --detect      list the Claude accounts found on this computer
 MASU_DEMO=1 masu   made-up data, for screenshots
 ```
 
-With the zip install, the command is `~/.local/share/gnome-shell/extensions/masu@akashd7.github.io/masu_fetch.py`.
+The command comes with the .deb package. From a source checkout, run `gjs -m cli/masu.js`.
 
 ## Troubleshooting
 

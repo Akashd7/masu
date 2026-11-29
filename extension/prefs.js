@@ -9,17 +9,8 @@ import GLib from 'gi://GLib';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-const DEFAULTS = {
-    version: 1,
-    accounts: [],
-    interval_sec: 180,
-    panel_metric: 'session',
-    panel_show_reset: false,
-    desktop_widget: true,
-    desktop_position: 'top-right',
-    warn_at: 60,
-    crit_at: 85,
-};
+import {DEFAULTS, MasuClient, accountKey} from './lib/usage.js';
+
 const METRICS = [['session', 'Session (5h)'], ['weekly', 'Weekly'], ['highest', 'Highest limit']];
 const POSITIONS = [['top-right', 'Top right'], ['top-left', 'Top left'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left']];
 const SOURCES = ['Claude Code login', 'Claude desktop app'];
@@ -29,16 +20,12 @@ function loginCommand(dir) {
     return !dir || dir === '~/.claude' ? 'claude auth login' : `CLAUDE_CONFIG_DIR=${dir} claude auth login`;
 }
 
-function accountKey(acc) {
-    return `${acc.desktop_app ? 'desktop:' : ''}${acc.config_dir || '~/.claude'}`;
-}
-
 export default class MasuPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         this._window = window;
-        this._cfgPath = GLib.build_filenamev([GLib.get_user_config_dir(), 'masu', 'config.json']);
-        this._python = GLib.find_program_in_path('python3') || '/usr/bin/python3';
-        this._fetcher = GLib.build_filenamev([this.path, 'masu_fetch.py']);
+        this._client = new MasuClient();
+        this._cfgPath = this._client.paths.config;
+        this._firstRun = false;
         this._cfg = this._load();
         this._saveId = 0;
 
@@ -49,21 +36,24 @@ export default class MasuPreferences extends ExtensionPreferences {
         window.add(this._aboutPage());
         window.connect('close-request', () => {
             this._flush();
+            this._client.destroy();
             return false;
         });
+        if (this._firstRun)
+            this._onDetect().catch(e => console.warn(`[masu] ${e}`));
     }
 
     // ------------------------------------------------------------ storage
     _load() {
+        // Synchronous reads are fine here: this runs in the settings process, not in GNOME Shell.
         let cfg = null;
         try {
             const [, bytes] = Gio.File.new_for_path(this._cfgPath).load_contents(null);
             cfg = JSON.parse(new TextDecoder().decode(bytes));
-        } catch (_e) {
-            cfg = {...DEFAULTS, accounts: this._detect()};
-            this._cfg = cfg;
-            this._write();
+        } catch {
+            this._firstRun = true;
         }
+        cfg = cfg && typeof cfg === 'object' ? cfg : {};
         return {...DEFAULTS, ...cfg, accounts: Array.isArray(cfg.accounts) ? cfg.accounts : []};
     }
 
@@ -94,19 +84,6 @@ export default class MasuPreferences extends ExtensionPreferences {
             GLib.source_remove(this._saveId);
             this._saveId = 0;
             this._write();
-        }
-    }
-
-    _detect() {
-        try {
-            const proc = Gio.Subprocess.new([this._python, this._fetcher, '--detect'],
-                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-            const [, out] = proc.communicate_utf8(null, null);
-            const list = JSON.parse(out);
-            return Array.isArray(list) ? list : [];
-        } catch (e) {
-            console.warn(`[masu] detect failed: ${e}`);
-            return [];
         }
     }
 
@@ -162,7 +139,7 @@ export default class MasuPreferences extends ExtensionPreferences {
         });
         const buttons = new Gtk.Box({spacing: 6, valign: Gtk.Align.CENTER});
         const detect = new Gtk.Button({label: 'Detect', tooltip_text: 'Find Claude Code logins and the Claude desktop app on this computer'});
-        detect.connect('clicked', () => this._onDetect());
+        detect.connect('clicked', () => this._onDetect().catch(e => console.warn(`[masu] ${e}`)));
         const add = new Gtk.Button({icon_name: 'list-add-symbolic', tooltip_text: 'Add an account by hand'});
         add.connect('clicked', () => this._onAdd());
         buttons.append(detect);
@@ -267,9 +244,14 @@ export default class MasuPreferences extends ExtensionPreferences {
         });
 
         const actions = new Adw.ActionRow({title: 'Order and removal'});
-        const up = new Gtk.Button({icon_name: 'go-up-symbolic', valign: Gtk.Align.CENTER, tooltip_text: 'Move up', sensitive: index > 0});
-        const down = new Gtk.Button({icon_name: 'go-down-symbolic', valign: Gtk.Align.CENTER, tooltip_text: 'Move down',
-            sensitive: index < this._cfg.accounts.length - 1});
+        const up = new Gtk.Button({
+            icon_name: 'go-up-symbolic', valign: Gtk.Align.CENTER, tooltip_text: 'Move up',
+            sensitive: index > 0,
+        });
+        const down = new Gtk.Button({
+            icon_name: 'go-down-symbolic', valign: Gtk.Align.CENTER, tooltip_text: 'Move down',
+            sensitive: index < this._cfg.accounts.length - 1,
+        });
         const remove = new Gtk.Button({label: 'Remove', valign: Gtk.Align.CENTER});
         for (const b of [up, down])
             b.add_css_class('flat');
@@ -298,9 +280,10 @@ export default class MasuPreferences extends ExtensionPreferences {
         this._fillAccounts();
     }
 
-    _onDetect() {
+    async _onDetect() {
+        const found = await this._client.detectAccounts();
         const have = new Set(this._cfg.accounts.map(accountKey));
-        const fresh = this._detect().filter(a => !have.has(accountKey(a)));
+        const fresh = found.filter(a => !have.has(accountKey(a)));
         const taken = new Set(this._cfg.accounts.map(a => a.short));
         for (const a of fresh) {
             let s = a.short;
@@ -310,7 +293,8 @@ export default class MasuPreferences extends ExtensionPreferences {
             taken.add(s);
             this._cfg.accounts.push(a);
         }
-        if (fresh.length) {
+        if (fresh.length || this._firstRun) {
+            this._firstRun = false;
             this._save();
             this._fillAccounts();
         }
@@ -384,8 +368,8 @@ export default class MasuPreferences extends ExtensionPreferences {
         page.add(top);
 
         const links = new Adw.PreferencesGroup();
-        const link = (title, subtitle, uri) => {
-            const row = new Adw.ActionRow({title, subtitle, activatable: true});
+        const link = (rowTitle, subtitle, uri) => {
+            const row = new Adw.ActionRow({title: rowTitle, subtitle, activatable: true});
             row.add_suffix(new Gtk.Image({icon_name: 'adw-external-link-symbolic'}));
             row.connect('activated', () => new Gtk.UriLauncher({uri}).launch(this._window, null, null));
             return row;

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Masu: multi-Claude usage tracker. Top-bar indicator and desktop card.
-//
-// This extension never reads login tokens. masu_fetch.py (next to this file)
-// writes usage numbers to ~/.cache/masu/usage.json and this file renders them.
+// Data collection lives in lib/usage.js; this file schedules it and draws it.
 
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
@@ -16,18 +14,10 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
+import {DEFAULTS, MasuClient, fmtDelta, readFile} from './lib/usage.js';
+
 const SHELL_MAJOR = parseInt(Config.PACKAGE_VERSION.split('.')[0]);
 const TICK_SEC = 30;
-const DEFAULTS = {
-    accounts: [],
-    interval_sec: 180,
-    panel_metric: 'session',
-    panel_show_reset: false,
-    desktop_widget: true,
-    desktop_position: 'top-right',
-    warn_at: 60,
-    crit_at: 85,
-};
 
 function vbox(params = {}) {
     // St.BoxLayout:vertical was replaced by :orientation in GNOME 48.
@@ -36,31 +26,12 @@ function vbox(params = {}) {
         : {...params, vertical: true});
 }
 
-function readText(path) {
-    try {
-        const [, bytes] = Gio.File.new_for_path(path).load_contents(null);
-        return new TextDecoder().decode(bytes);
-    } catch (_e) {
-        return null;
-    }
-}
-
 function parseJson(text) {
     try {
         return text ? JSON.parse(text) : null;
-    } catch (_e) {
+    } catch {
         return null;
     }
-}
-
-function fmtDelta(sec) {
-    sec = Math.max(0, Math.floor(sec));
-    const d = Math.floor(sec / 86400);
-    const h = Math.floor((sec % 86400) / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    if (d)
-        return `${d}d ${h}h`;
-    return h ? `${h}h ${m}m` : `${m}m`;
 }
 
 function wrapLabel(text, styleClass) {
@@ -92,7 +63,7 @@ class MasuIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(this.status);
 
         const refresh = new PopupMenu.PopupMenuItem('Refresh now');
-        refresh.connect('activate', () => ext.fetchNow(true));
+        refresh.connect('activate', () => ext.fetchNow(true).catch(e => ext._logError(e)));
         this.menu.addMenuItem(refresh);
 
         this.deskSwitch = new PopupMenu.PopupSwitchMenuItem('Show on desktop', true);
@@ -118,17 +89,13 @@ export default class MasuExtension extends Extension {
         this._lastFetch = 0;
         this._interval = DEFAULTS.interval_sec;
         this._sources = new Set();
-        this._cancellable = new Gio.Cancellable();
         this._ifaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
-
-        const cfgDir = GLib.build_filenamev([GLib.get_user_config_dir(), 'masu']);
-        const cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'masu']);
-        GLib.mkdir_with_parents(cfgDir, 0o755);
-        GLib.mkdir_with_parents(cacheDir, 0o755);
-        this._cfgPath = GLib.build_filenamev([cfgDir, 'config.json']);
-        this._dataPath = GLib.build_filenamev([cacheDir, 'usage.json']);
-        this._python = GLib.find_program_in_path('python3') || '/usr/bin/python3';
-        this._fetcher = GLib.build_filenamev([this.path, 'masu_fetch.py']);
+        this._client = new MasuClient();
+        this._cfgPath = this._client.paths.config;
+        this._dataPath = this._client.paths.cache;
+        // The folders must exist for the file monitors to work.
+        GLib.mkdir_with_parents(GLib.path_get_dirname(this._cfgPath), 0o755);
+        GLib.mkdir_with_parents(GLib.path_get_dirname(this._dataPath), 0o755);
 
         this._indicator = new Indicator(this);
         Main.panel.addToStatusArea(this.uuid, this._indicator, 0, 'right');
@@ -143,9 +110,7 @@ export default class MasuExtension extends Extension {
         this._cfgMonitor = this._monitor(this._cfgPath, () => this._onConfigChanged());
         this._dataMonitor = this._monitor(this._dataPath, () => this._reload());
 
-        this._loadConfig();
-        this._reload(true);
-        this._later(1, () => this.fetchNow(false));
+        this._start().catch(e => this._logError(e));
         this._tickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, TICK_SEC, () => {
             this._tick();
             return GLib.SOURCE_CONTINUE;
@@ -155,10 +120,12 @@ export default class MasuExtension extends Extension {
 
     disable() {
         this._alive = false;
-        this._cancellable.cancel();
-        for (const id of [this._tickId, this._fetchId, ...this._sources])
+        this._client.destroy();
+        this._client = null;
+        for (const id of [this._tickId, this._fetchId, ...this._sources]) {
             if (id)
                 GLib.source_remove(id);
+        }
         this._sources.clear();
         this._tickId = this._fetchId = 0;
         for (const m of [this._cfgMonitor, this._dataMonitor])
@@ -191,6 +158,17 @@ export default class MasuExtension extends Extension {
         return id;
     }
 
+    async _start() {
+        await this._loadConfig();
+        await this._reload(true);
+        await this.fetchNow(false);
+    }
+
+    _logError(e) {
+        if (!(e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)))
+            console.warn(`[masu] ${e}`);
+    }
+
     _monitor(path, callback) {
         try {
             const monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, null);
@@ -201,7 +179,7 @@ export default class MasuExtension extends Extension {
                 pending = this._later(0.4, () => {
                     pending = 0;
                     if (this._alive)
-                        callback();
+                        callback().catch(e => this._logError(e));
                 });
             });
             return monitor;
@@ -215,18 +193,20 @@ export default class MasuExtension extends Extension {
         if (this._fetchId)
             GLib.source_remove(this._fetchId);
         this._fetchId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._interval, () => {
-            this.fetchNow(false);
+            this.fetchNow(false).catch(e => this._logError(e));
             return GLib.SOURCE_CONTINUE;
         });
     }
 
     // ------------------------------------------------------------ config
-    _loadConfig() {
-        const raw = readText(this._cfgPath);
+    async _loadConfig() {
+        const raw = await readFile(this._cfgPath, this._client.cancellable);
+        if (!this._alive)
+            return false;
         const changed = raw !== this._cfgRaw;
         this._cfgRaw = raw;
         const cfg = parseJson(raw);
-        this._cfg = {...DEFAULTS, ...(cfg && typeof cfg === 'object' ? cfg : {})};
+        this._cfg = {...DEFAULTS, ...cfg && typeof cfg === 'object' ? cfg : {}};
         const iv = Math.max(60, Number(this._cfg.interval_sec) || DEFAULTS.interval_sec);
         if (iv !== this._interval) {
             this._interval = iv;
@@ -236,31 +216,29 @@ export default class MasuExtension extends Extension {
         return changed;
     }
 
-    _onConfigChanged() {
+    async _onConfigChanged() {
         const before = JSON.stringify(this._cfg.accounts);
-        if (!this._loadConfig())
+        if (!await this._loadConfig())
             return;
-        if (JSON.stringify(this._cfg.accounts) !== before)
-            this.fetchNow(true);
         this._rebuild();
+        if (JSON.stringify(this._cfg.accounts) !== before)
+            await this.fetchNow(true);
     }
 
-    setConfigValue(key, value) {
-        const cfg = parseJson(readText(this._cfgPath)) || {...DEFAULTS};
-        cfg[key] = value;
+    async setConfigValue(key, value) {
         try {
-            const bytes = new TextEncoder().encode(`${JSON.stringify(cfg, null, 2)}\n`);
-            Gio.File.new_for_path(this._cfgPath).replace_contents(bytes, null, false,
-                Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+            const cfg = await this._client.loadConfig();
+            cfg[key] = value;
+            await this._client.saveConfig(cfg);
+            await this._loadConfig();
+            this._rebuild();
         } catch (e) {
-            console.warn(`[masu] cannot save settings: ${e}`);
+            this._logError(e);
         }
-        this._loadConfig();
-        this._rebuild();
     }
 
     // ------------------------------------------------------------ data
-    fetchNow(force) {
+    async fetchNow(force) {
         if (!this._alive)
             return;
         if (this._fetching) {
@@ -270,47 +248,39 @@ export default class MasuExtension extends Extension {
         this._fetching = true;
         this._lastFetch = Date.now() / 1000;
         this._setStatus();
-        const argv = [this._python, this._fetcher, '--update'];
-        if (force)
-            argv.push('--force');
         try {
-            const proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE);
-            proc.communicate_utf8_async(null, this._cancellable, (p, res) => {
-                try {
-                    const [, , err] = p.communicate_utf8_finish(res);
-                    if (!p.get_successful())
-                        console.warn(`[masu] fetcher failed: ${err}`);
-                } catch (e) {
-                    if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                        console.warn(`[masu] ${e}`);
-                }
-                this._fetchDone();
-            });
+            const {text} = await this._client.collect({force});
+            if (this._alive) {
+                await this._loadConfig();
+                this._applyData(text);
+            }
         } catch (e) {
-            console.warn(`[masu] cannot start ${this._fetcher}: ${e}`);
-            this._fetchDone();
+            this._logError(e);
+        } finally {
+            this._fetching = false;
         }
-    }
-
-    _fetchDone() {
-        this._fetching = false;
         if (!this._alive)
             return;
-        this._loadConfig();
-        this._reload();
+        this._setStatus();
         if (this._pendingForce !== null) {
-            const force = this._pendingForce;
+            const again = this._pendingForce;
             this._pendingForce = null;
-            this.fetchNow(force);
+            await this.fetchNow(again);
         }
     }
 
-    _reload(force = false) {
-        const raw = readText(this._dataPath);
+    async _reload(force = false) {
+        const raw = await readFile(this._dataPath, this._client.cancellable);
+        if (!this._alive)
+            return;
         if (!force && raw === this._raw) {
             this._setStatus();
             return;
         }
+        this._applyData(raw);
+    }
+
+    _applyData(raw) {
         this._raw = raw;
         this._data = parseJson(raw);
         this._rebuild();
@@ -322,7 +292,7 @@ export default class MasuExtension extends Extension {
         const now = Date.now() / 1000;
         const passed = this._ticks.some(t => t.lim && !t.lim.approx && t.lim.resets_at && t.lim.resets_at < now - 5);
         if (passed && now - this._lastFetch > 60)
-            this.fetchNow(true);
+            this.fetchNow(true).catch(e => this._logError(e));
         this._setStatus();
     }
 
@@ -356,6 +326,15 @@ export default class MasuExtension extends Extension {
         return `resets ~${when} (est.)  ·  in ≤ ${fmtDelta(left)}`;
     }
 
+    _errorText(acc) {
+        let text = acc.error;
+        if (acc.error_at)
+            text += ` ${this._fmtWhen(acc.error_at)}`;
+        if (acc.stale && acc.source !== 'desktop')
+            text += ' · cached';
+        return text;
+    }
+
     _updateTicks() {
         for (const t of this._ticks)
             t.label.text = t.text();
@@ -378,7 +357,7 @@ export default class MasuExtension extends Extension {
 
     _panelLimit(acc) {
         const limits = acc.limits || [];
-        const highest = () => limits.reduce((a, l) => (!a || l.percent > a.percent ? l : a), null);
+        const highest = () => limits.reduce((a, l) => !a || l.percent > a.percent ? l : a, null);
         const metric = this._cfg.panel_metric;
         if (metric === 'highest')
             return highest();
@@ -414,7 +393,7 @@ export default class MasuExtension extends Extension {
 
         if (acc.logged_in === false) {
             if (acc.desktop_app) {
-                box.add_child(wrapLabel(acc.error || 'No data from the Claude desktop app yet', 'masu-err'));
+                box.add_child(wrapLabel(acc.error ? this._errorText(acc) : 'No data from the Claude desktop app yet', 'masu-err'));
                 return box;
             }
             box.add_child(wrapLabel('Not signed in. Run in a terminal:', 'masu-err'));
@@ -425,7 +404,7 @@ export default class MasuExtension extends Extension {
             return box;
         }
         if (acc.error)
-            box.add_child(wrapLabel(acc.stale && acc.source !== 'desktop' ? `${acc.error} · cached` : acc.error, 'masu-err'));
+            box.add_child(wrapLabel(this._errorText(acc), 'masu-err'));
 
         for (const l of acc.limits || []) {
             const row = vbox({style_class: 'masu-limit'});

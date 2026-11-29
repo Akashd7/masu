@@ -18,11 +18,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check sources
         run: |
-          python3 -m py_compile extension/masu_fetch.py packaging/release-notes.py
-          python3 extension/masu_fetch.py --version
-          MASU_DEMO=1 XDG_CACHE_HOME=$RUNNER_TEMP XDG_CONFIG_HOME=$RUNNER_TEMP python3 extension/masu_fetch.py
-          for f in extension/*.js tests/shot-helper/*.js; do node --check --input-type=module < "$f"; done
+          python3 -m py_compile packaging/release-notes.py
+          for f in extension/*.js extension/lib/*.js cli/*.js tests/shot-helper/*.js; do
+            node --check --input-type=module < "$f"
+          done
           bash -n packaging/build.sh tests/headless-test.sh
+      - name: Lint with GNOME Shell's ESLint rules
+        run: npm install --no-audit --no-fund && npm run lint
       - name: Build
         run: ./packaging/build.sh
       - uses: actions/upload-artifact@v7
@@ -63,10 +65,11 @@ jobs:
       - name: Install the .deb and a headless GNOME Shell
         run: |
           apt-get install -y --no-install-recommends ./dist/masu_*_all.deb \
-            dbus gjs libgl1-mesa-dri fonts-cantarell
+            dbus libgl1-mesa-dri fonts-cantarell
           gnome-shell --version
           dpkg -L masu
           masu --version
+          runuser -u nobody -- env HOME=/tmp/masu-cli MASU_DEMO=1 masu
       - name: Boot GNOME Shell with Masu
         run: |
           # GNOME Shell needs a system bus (containers have none). Without /run/systemd/seats

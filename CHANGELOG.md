@@ -2,6 +2,14 @@
 
 All notable changes to Masu are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-11-29
+
+- Rewrote the data code in GJS (`lib/usage.js`), shared by the extension, the settings window and the `masu` command. Python is no longer needed, as extensions.gnome.org requires.
+- Network requests and file reads no longer block GNOME Shell: they are asynchronous and cancelled when the extension is turned off.
+- The `masu` command is now a GJS script installed by the .deb package; the extension zip contains only the extension.
+- The extension description now says the settings window can copy sign-in commands to the clipboard.
+- Error notes such as "rate-limited, next try" and "last sample" follow your 12/24-hour clock setting.
+
 ## [1.0.0] - 2026-11-29
 
 First public release.

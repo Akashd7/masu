@@ -3,8 +3,7 @@ Version: @VERSION@
 Section: gnome
 Priority: optional
 Architecture: all
-Depends: gnome-shell (>= 46), python3 (>= 3.8)
-Suggests: gnome-shell-extension-prefs
+Depends: gnome-shell (>= 46), gjs
 Installed-Size: @SIZE@
 Maintainer: Akash D <9077629+Akashd7@users.noreply.github.com>
 Homepage: https://github.com/akashd7/masu

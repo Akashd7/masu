@@ -63,12 +63,15 @@ jobs:
       - name: Install the .deb and a headless GNOME Shell
         run: |
           apt-get install -y --no-install-recommends ./dist/masu_*_all.deb \
-            dbus-daemon libgl1-mesa-dri fonts-cantarell
+            dbus libgl1-mesa-dri fonts-cantarell
           gnome-shell --version
           dpkg -L masu
           masu --version
       - name: Boot GNOME Shell with Masu
         run: |
+          # GNOME Shell needs a system bus (containers have none); logind itself can be absent.
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
           useradd -m tester
           cp -r tests /home/tester/tests
           chown -R tester: /home/tester

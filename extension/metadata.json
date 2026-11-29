@@ -1,0 +1,9 @@
+{
+  "uuid": "masu@akashd7.github.io",
+  "name": "Masu",
+  "description": "Multi-Claude usage tracker. Session (5-hour) and weekly limits with reset countdowns for several Claude accounts at once, from Claude Code logins and the Claude desktop app, in the top bar and on the desktop.\n\nUnofficial; not affiliated with Anthropic.",
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
+  "url": "https://github.com/akashd7/masu",
+  "version": 1,
+  "version-name": "1.0.0"
+}

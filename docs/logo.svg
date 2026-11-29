@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Masu: a square wooden measuring box, seen from above at an angle -->
+  <defs>
+    <clipPath id="cavity">
+      <path d="M64 15.6 L105.6 38 L64 60.4 L22.4 38 Z"/>
+    </clipPath>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e2b06e"/>
+      <stop offset="1" stop-color="#cf9752"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c28543"/>
+      <stop offset="1" stop-color="#a86c31"/>
+    </linearGradient>
+  </defs>
+  <!-- sides -->
+  <path d="M12 38 L64 66 L64 116 L12 88 Z" fill="url(#left)"/>
+  <path d="M64 66 L116 38 L116 88 L64 116 Z" fill="url(#right)"/>
+  <!-- wood grain -->
+  <g stroke="#8a5a26" stroke-opacity="0.18" stroke-width="1.4" fill="none">
+    <path d="M16 54 L60 77.7"/><path d="M16 68 L60 91.7"/><path d="M16 80 L60 103.7"/>
+    <path d="M68 75.8 L112 52.1"/><path d="M68 90 L112 66.3"/><path d="M68 102.5 L112 78.8"/>
+  </g>
+  <!-- inside: dark back walls, then the contents at about two-thirds -->
+  <path d="M64 15.6 L105.6 38 L64 60.4 L22.4 38 Z" fill="#6e4319"/>
+  <path clip-path="url(#cavity)" d="M64 29.6 L105.6 52 L64 74.4 L22.4 52 Z" fill="#fbf3e2"/>
+  <path clip-path="url(#cavity)" d="M64 29.6 L105.6 52 L64 74.4 L22.4 52 Z" fill="none" stroke="#e0b872" stroke-width="1.2" stroke-opacity="0.6"/>
+  <!-- rim -->
+  <path fill-rule="evenodd" fill="#f3d39b"
+        d="M64 10 L116 38 L64 66 L12 38 Z M64 15.6 L22.4 38 L64 60.4 L105.6 38 Z"/>
+  <!-- edges -->
+  <path d="M64 66 L64 116" stroke="#8a5a26" stroke-opacity="0.35" stroke-width="1.2"/>
+  <path d="M12 38 L64 66 L116 38" stroke="#fff3da" stroke-opacity="0.55" stroke-width="1" fill="none"/>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- left side -->
+  <path fill="#2e3436" d="M1 4.75 L8 8.5 L8 14.75 L1 11 Z"/>
+  <!-- right side -->
+  <path fill="#2e3436" fill-opacity="0.6" d="M8 8.5 L15 4.75 L15 11 L8 14.75 Z"/>
+  <!-- rim with the open top -->
+  <path fill="#2e3436" fill-rule="evenodd"
+        d="M8 1 L15 4.75 L8 8.5 L1 4.75 Z M8 2.75 L3.7 4.75 L8 6.75 L12.3 4.75 Z"/>
+  <!-- contents -->
+  <path fill="#2e3436" fill-opacity="0.45" d="M5.3 5.5 L8 4.25 L10.7 5.5 L8 6.75 Z"/>
+</svg>

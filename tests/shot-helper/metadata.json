@@ -1,0 +1,6 @@
+{
+  "uuid": "shot-helper@masu.test",
+  "name": "Masu test helper",
+  "description": "Test-only: screenshots the desktop, the Masu menu and its settings window, then reports the extension state.",
+  "shell-version": ["46", "47", "48", "49", "50", "51"]
+}

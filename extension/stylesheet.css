@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+/* top bar */
+.masu-panel-box { spacing: 6px; }
+.masu-panel-icon { icon-size: 16px; }
+.masu-panel-labels { spacing: 9px; }
+.masu-panel-pct { font-weight: bold; font-feature-settings: "tnum"; }
+.masu-stale { font-style: italic; }
+
+/* severity */
+.masu-ok-text   { color: #8ff0a4; }
+.masu-warn-text { color: #ffbe6f; }
+.masu-crit-text { color: #ff7b7b; }
+.masu-dim-text  { color: rgba(255, 255, 255, 0.55); }
+.masu-ok   { background-color: #57e389; }
+.masu-warn { background-color: #ffa348; }
+.masu-crit { background-color: #ff6b6b; }
+
+/* account block (menu and desktop card) */
+.masu-acct { spacing: 7px; padding: 2px 0; }
+.masu-acct-head { spacing: 8px; }
+.masu-acct-name { font-weight: bold; font-size: 1.08em; }
+.masu-plan {
+  font-size: 0.78em;
+  font-weight: bold;
+  color: #e8c48f;
+  border: 1px solid rgba(232, 196, 143, 0.55);
+  border-radius: 6px;
+  padding: 0 6px;
+}
+.masu-limit { spacing: 2px; padding-top: 3px; }
+.masu-limit-label { font-size: 0.95em; }
+.masu-pct { font-weight: bold; font-feature-settings: "tnum"; }
+.masu-bar {
+  height: 6px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.13);
+  margin: 3px 0 2px 0;
+}
+.masu-bar-fill { height: 6px; border-radius: 3px; }
+.masu-dim { color: rgba(255, 255, 255, 0.62); font-size: 0.86em; }
+.masu-err { color: #ffbe6f; font-size: 0.88em; }
+.masu-mono { font-family: monospace; font-size: 0.8em; }
+
+/* desktop card */
+.masu-desk {
+  color: #ffffff;
+  background-color: rgba(18, 18, 22, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  padding: 14px 18px 16px 18px;
+  spacing: 16px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+}
+.masu-desk-head { spacing: 8px; }
+.masu-desk-icon { icon-size: 20px; }
+.masu-desk-title { font-weight: bold; font-size: 1.05em; }

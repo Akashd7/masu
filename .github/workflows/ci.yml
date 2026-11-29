@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build .deb and .zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check sources
+        run: |
+          python3 -m py_compile extension/masu_fetch.py packaging/release-notes.py
+          python3 extension/masu_fetch.py --version
+          MASU_DEMO=1 XDG_CACHE_HOME=$RUNNER_TEMP XDG_CONFIG_HOME=$RUNNER_TEMP python3 extension/masu_fetch.py
+          for f in extension/*.js tests/shot-helper/*.js; do node --check --input-type=module < "$f"; done
+          bash -n packaging/build.sh tests/headless-test.sh
+      - name: Build
+        run: ./packaging/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  test:
+    name: GNOME ${{ matrix.gnome }} (${{ matrix.image }})
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: 'ubuntu:24.04', gnome: '46' }
+          - { image: 'ubuntu:24.10', gnome: '47' }
+          - { image: 'ubuntu:25.04', gnome: '48' }
+          - { image: 'ubuntu:25.10', gnome: '49' }
+          - { image: 'ubuntu:26.04', gnome: '50' }
+          - { image: 'ubuntu:26.10', gnome: '51' }
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Use old-releases for end-of-life Ubuntu versions
+        run: |
+          if ! apt-get update; then
+            sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu/?#http://old-releases.ubuntu.com/ubuntu/#g' \
+              /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+            apt-get update
+          fi
+      - name: Install the .deb and a headless GNOME Shell
+        run: |
+          apt-get install -y --no-install-recommends ./dist/masu_*_all.deb \
+            dbus-daemon libgl1-mesa-dri fonts-cantarell
+          gnome-shell --version
+          dpkg -L masu
+          masu --version
+      - name: Boot GNOME Shell with Masu
+        run: |
+          useradd -m tester
+          cp -r tests /home/tester/tests
+          chown -R tester: /home/tester
+          runuser -u tester -- bash /home/tester/tests/headless-test.sh /home/tester/out --prefs
+      - name: Upload screenshots and log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gnome-${{ matrix.gnome }}
+          path: |
+            /home/tester/out/shots/
+            /home/tester/out/shell.log
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Check the tag matches the version
+        run: test "${GITHUB_REF_NAME#v}" = "$(python3 -c 'import json; print(json.load(open("extension/metadata.json"))["version-name"])')"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 packaging/release-notes.py "${GITHUB_REF_NAME#v}" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Masu ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

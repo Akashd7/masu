@@ -1,0 +1,18 @@
+Package: masu
+Version: @VERSION@
+Section: gnome
+Priority: optional
+Architecture: all
+Depends: gnome-shell (>= 46), python3 (>= 3.8)
+Suggests: gnome-shell-extension-prefs
+Installed-Size: @SIZE@
+Maintainer: Akash D <9077629+Akashd7@users.noreply.github.com>
+Homepage: https://github.com/akashd7/masu
+Description: multi-Claude usage tracker for GNOME Shell
+ Masu shows the session (5-hour) and weekly usage limits of several Claude
+ accounts at once, with the time each limit resets, in the GNOME top bar and
+ as a card on the desktop. It reads Claude Code logins and accounts that are
+ used only in the Claude desktop app, and includes a `masu` terminal command.
+ .
+ Masu runs locally and never writes, refreshes or uploads login tokens.
+ Unofficial; not affiliated with Anthropic.

@@ -70,6 +70,7 @@ jobs:
           dpkg -L masu
           masu --version
           runuser -u nobody -- env HOME=/tmp/masu-cli MASU_DEMO=1 masu
+          bash tests/estimate-test.sh masu
       - name: Boot GNOME Shell with Masu
         run: |
           # GNOME Shell needs a system bus (containers have none). Without /run/systemd/seats

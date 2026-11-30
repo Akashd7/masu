@@ -51,7 +51,7 @@ Download the files from the [latest release](https://github.com/akashd7/masu/rel
 **Ubuntu / Debian**
 
 ```bash
-sudo apt install ./masu_1.1.0_all.deb
+sudo apt install ./masu_1.1.1_all.deb
 ```
 
 **Other distributions**

@@ -15,7 +15,7 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Soup from 'gi://Soup?version=3.0';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const WEEK = 7 * 86400;
@@ -299,18 +299,25 @@ function desktopLimits(samples, now) {
     if (fh !== undefined && fh !== null) {
         let lo = null, hi = null;
         if (fh > 0) {
-            // The 5-hour window began at the first sample after zero, a drop or a gap of over 5 hours.
+            // The current 5-hour window started after the last sample before it (zero usage, a drop
+            // or a gap of over 5 hours) and no later than the first sample in it. It is still open at
+            // the latest sample, so it also started less than 5 hours before that one.
+            const lastT = last.t / 1000;
             for (let i = samples.length - 1; i > 0; i--) {
                 const cur = samples[i], prv = samples[i - 1];
                 const cv = cur.u.fh ?? 0, pv = prv.u.fh ?? 0;
                 if (pv === 0 || cv < pv - 2 || (cur.t - prv.t) / 1000 > SESSION) {
-                    lo = prv.t / 1000 + SESSION;
+                    lo = Math.max(prv.t / 1000, lastT - SESSION) + SESSION;
                     hi = cur.t / 1000 + SESSION;
+                    if (lo > hi) // the window restarted without a visible drop
+                        hi = lastT + SESSION;
                     break;
                 }
             }
             if (hi !== null && hi < now)
                 lo = hi = null;
+            else if (lo !== null)
+                lo = Math.max(lo, now);
         }
         limits.push({
             key: 'session', label: 'Session (5h)', percent: Number(fh), approx: true,
@@ -324,7 +331,7 @@ function desktopLimits(samples, now) {
         const phase = weeklyPhase(dropIntervals(samples, 'sd', 3));
         if (phase) {
             const n = Math.floor((now - phase[1]) / WEEK) + 1; // next occurrence after now
-            lo = phase[0] + n * WEEK;
+            lo = Math.max(phase[0] + n * WEEK, now);
             hi = phase[1] + n * WEEK;
         }
         limits.push({

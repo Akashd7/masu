@@ -2,6 +2,11 @@
 
 All notable changes to Masu are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-11-30
+
+- Fixed estimated session resets for desktop-app accounts after the app was closed for a while (for example overnight): the earliest possible reset could show a time in the past. Estimated ranges now never start before the current time.
+- Added tests for the desktop-app reset estimates; CI runs them on every GNOME version.
+
 ## [1.1.0] - 2026-11-29
 
 - Rewrote the data code in GJS (`lib/usage.js`), shared by the extension, the settings window and the `masu` command. Python is no longer needed, as extensions.gnome.org requires.

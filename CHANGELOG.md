@@ -2,6 +2,10 @@
 
 All notable changes to Masu are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- COSMIC (Pop!_OS 24.04) support: Masu as a plugin for the cbar panel applet, with a one-command installer (`integrations/cosmic/install.sh`). CI runs the installer on Ubuntu 24.04.
+
 ## [1.1.1] - 2026-11-30
 
 - Fixed estimated session resets for desktop-app accounts after the app was closed for a while (for example overnight): the earliest possible reset could show a time in the past. Estimated ranges now never start before the current time.

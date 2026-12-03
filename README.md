@@ -68,6 +68,16 @@ gnome-extensions enable masu@akashd7.github.io
 
 Requirements: GNOME Shell 46 or newer (Ubuntu 24.04 and later, Fedora 40 and later), and Claude Code and/or the Claude desktop app. Nothing else to install.
 
+### COSMIC (Pop!_OS 24.04)
+
+COSMIC does not run GNOME extensions, so Masu comes as a plugin for [cbar](https://github.com/alexandreprates/cbar), a scriptable COSMIC panel applet. One command installs both, for your user only:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/akashd7/masu/main/integrations/cosmic/install.sh | bash
+```
+
+Then add **cbar** to the panel: COSMIC Settings → Desktop → Panel → Configure panel applets → Add applet. The panel shows each account's letter and percentage; the popup has bars, reset times, Refresh, Detect accounts and Edit settings. It refreshes every 3 minutes and uses the same data code and settings file as the GNOME extension. Run the command again to update.
+
 ## Accounts
 
 Masu looks for accounts the first time it runs. Open **Settings → Accounts → Detect** to look again.

@@ -19,10 +19,10 @@ jobs:
       - name: Check sources
         run: |
           python3 -m py_compile packaging/release-notes.py
-          for f in extension/*.js extension/lib/*.js cli/*.js tests/shot-helper/*.js; do
+          for f in extension/*.js extension/lib/*.js cli/*.js integrations/cosmic/*.js tests/shot-helper/*.js; do
             node --check --input-type=module < "$f"
           done
-          bash -n packaging/build.sh tests/headless-test.sh
+          bash -n packaging/build.sh tests/headless-test.sh tests/estimate-test.sh integrations/cosmic/install.sh
       - name: Lint with GNOME Shell's ESLint rules
         run: npm install --no-audit --no-fund && npm run lint
       - name: Build
@@ -82,6 +82,20 @@ jobs:
           cp -r tests /home/tester/tests
           chown -R tester: /home/tester
           runuser -u tester -- bash /home/tester/tests/headless-test.sh /home/tester/out --prefs
+      - name: COSMIC installer and cbar plugin (Pop!_OS 24.04 is based on Ubuntu 24.04)
+        if: matrix.gnome == '46'
+        run: |
+          apt-get install -y --no-install-recommends curl ca-certificates
+          cp -r . /home/tester/src && chown -R tester: /home/tester/src
+          runuser -u tester -- env HOME=/home/tester MASU_SOURCE_DIR=/home/tester/src \
+            bash /home/tester/src/integrations/cosmic/install.sh
+          test -x /home/tester/.local/bin/cbar
+          grep -q '"masu.3m.js"' /home/tester/.config/cbar/config.json
+          out=$(runuser -u tester -- env -i HOME=/home/tester PATH=/usr/bin:/bin MASU_DEMO=1 \
+            /home/tester/.config/cbar/plugins/masu.3m.js)
+          echo "$out" | sed -E 's/templateImage=[^ ]+/templateImage=…/'
+          echo "$out" | head -1 | grep -q '^W 34%   P 91% |'
+          echo "$out" | grep -q '█'
       - name: Upload screenshots and log
         if: always()
         uses: actions/upload-artifact@v7

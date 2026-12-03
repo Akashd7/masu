@@ -5,7 +5,7 @@
   "description": "Development tools for Masu (linting only; Masu itself has no npm dependencies).",
   "license": "GPL-2.0-or-later",
   "scripts": {
-    "lint": "eslint extension cli tests"
+    "lint": "eslint extension cli tests integrations"
   },
   "devDependencies": {
     "eslint-config-gnome": "git+https://gitlab.gnome.org/World/javascript/eslint-config-gnome.git#c479d059e8d9ea99c3b53c2ea43abf7fdb05eb51"

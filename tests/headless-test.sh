@@ -9,6 +9,7 @@
 #   --prefs  also open the settings window and screenshot it
 #
 # MASU_TEST_DEMO="" uses your real accounts instead of demo data.
+# MASU_TEST_SCREEN=1600x700 sets the size of the invisible screen (default 1600x900).
 # Nothing touches your real session: the shell gets its own XDG dirs, runtime
 # dir, D-Bus session and the keyfile GSettings backend.
 set -u
@@ -28,8 +29,16 @@ rm -rf "$T" "$OUT/shots" "$OUT/shell.log"
 mkdir -p "$T/data/gnome-shell/extensions" "$T/config/glib-2.0/settings" "$T/cache" "$OUT/shots"
 mkdir -p -m 700 "$T/run"
 [ -n "$SRC" ] && cp -r "$SRC" "$T/data/gnome-shell/extensions/$UUID"
-# Optional Masu settings for the run (e.g. card position for screenshots).
-[ -n "${MASU_TEST_CONFIG:-}" ] && install -D -m 0644 "$MASU_TEST_CONFIG" "$T/config/masu/config.json"
+# Optional Masu settings for the run (e.g. card position for screenshots). The demo run
+# switches "This computer" on by default, so that block is drawn and checked too.
+SYSTEM=0
+if [ -n "${MASU_TEST_CONFIG:-}" ]; then
+  install -D -m 0644 "$MASU_TEST_CONFIG" "$T/config/masu/config.json"
+elif [ -n "${MASU_TEST_DEMO-1}" ]; then
+  mkdir -p "$T/config/masu"
+  echo '{"system_stats": true}' > "$T/config/masu/config.json"
+  SYSTEM=1
+fi
 cp -r "$HERE/shot-helper" "$T/data/gnome-shell/extensions/shot-helper@masu.test"
 cat > "$T/config/glib-2.0/settings/keyfile" <<EOF
 [org/gnome/shell]
@@ -43,7 +52,7 @@ clock-format='24h'
 EOF
 
 HELP=$(gnome-shell --help 2>&1)
-FLAGS=(--headless --virtual-monitor 1600x900 --wayland-display=masu-test-0)
+FLAGS=(--headless --virtual-monitor "${MASU_TEST_SCREEN:-1600x900}" --wayland-display=masu-test-0)
 grep -q -- '--wayland ' <<<"$HELP" && FLAGS+=(--wayland)
 grep -q -- '--no-x11' <<<"$HELP" && FLAGS+=(--no-x11)
 echo "gnome-shell $(gnome-shell --version 2>/dev/null) ${FLAGS[*]}"
@@ -68,7 +77,7 @@ fi
 if [ ! -f "$OUT/shots/result.json" ]; then
   echo "FAIL: shell did not finish the test run"; exit 1
 fi
-python3 - "$OUT/shots/result.json" "$PREFS" <<'EOF' || FAIL=1
+python3 - "$OUT/shots/result.json" "$PREFS" "$SYSTEM" <<'EOF' || FAIL=1
 import json, sys
 r = json.load(open(sys.argv[1]))
 print("result:", r)
@@ -78,6 +87,17 @@ if r.get("error"): problems.append("extension error: %s" % r["error"])
 if not r.get("indicator"): problems.append("top-bar indicator missing")
 if not r.get("labels"): problems.append("no account labels in the top bar")
 if sys.argv[2] == "1" and not r.get("prefs_window"): problems.append("settings window did not open")
+m = r.get("menu") or {}
+if not m: problems.append("menu was not measured")
+elif m["last_row_bottom"] > m["screen_bottom"]: problems.append("menu runs off the screen: last row ends at %s, screen at %s" % (m["last_row_bottom"], m["screen_bottom"]))
+elif m["list_shown"] < m["list_height"] and not m.get("scrolled_to_end"): problems.append("account list is cut off but does not scroll to its end: %r" % m)
+if sys.argv[3] == "1":
+    s = r.get("system") or {}
+    ram, cpu = (s.get("reading") or {}).get("ram"), (s.get("reading") or {}).get("cpu")
+    if not ram or not 0 < ram["percent"] <= 100: problems.append("This computer: no RAM reading (%r)" % ram)
+    if not cpu or not 0 <= cpu["percent"] <= 100: problems.append("This computer: no CPU reading (%r)" % cpu)
+    if s.get("blocks") != 2: problems.append("This computer: want the block in the menu and on the card, got %r" % s.get("blocks"))
+    if not all(t.endswith("%") for t in s.get("ram_labels") or [""]): problems.append("This computer: RAM label %r" % s.get("ram_labels"))
 for p in problems: print("FAIL:", p)
 sys.exit(1 if problems else 0)
 EOF

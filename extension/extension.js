@@ -15,9 +15,12 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
 import {DEFAULTS, MasuClient, fmtDelta, readFile} from './lib/usage.js';
+import {HermesLink} from './lib/hermes.js';
+import {SystemMeter, fmtOf, memoryNote} from './lib/system.js';
 
 const SHELL_MAJOR = parseInt(Config.PACKAGE_VERSION.split('.')[0]);
 const TICK_SEC = 30;
+const SYSTEM_SEC = 5; // how often "This computer" is read while it is on screen
 
 function vbox(params = {}) {
     // St.BoxLayout:vertical was replaced by :orientation in GNOME 48.
@@ -56,6 +59,15 @@ class MasuIndicator extends PanelMenu.Button {
 
         this.section = new PopupMenu.PopupMenuSection();
         this.menu.addMenuItem(this.section);
+        // Several accounts can be taller than the screen. The list scrolls, so the rows
+        // under it (Refresh now, Settings) always stay on screen.
+        this.scroll = new St.ScrollView({
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+        });
+        this.menu.box.replace_child(this.section.actor, this.scroll);
+        this.scroll.set_child(this.section.actor);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this.status = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
@@ -93,12 +105,23 @@ export default class MasuExtension extends Extension {
         this._client = new MasuClient();
         this._cfgPath = this._client.paths.config;
         this._dataPath = this._client.paths.cache;
+        this._hermes = new HermesLink(this._client.paths.home);
+        this._hermesDir = null; // Claude Code folder Hermes Agent uses (absolute), null if unknown
+        this._hermesBusy = null; // key of the account being switched to
+        this._hermesReading = false;
+        this._hermesMonitor = null;
+        this._system = null; // SystemMeter, only while "This computer" is switched on
+        this._sys = null; // its latest reading
+        this._sysViews = []; // the block's widgets in the menu and on the card, updated in place
+        this._sysId = 0;
+        this._sysReading = false;
         // The folders must exist for the file monitors to work.
         GLib.mkdir_with_parents(GLib.path_get_dirname(this._cfgPath), 0o755);
         GLib.mkdir_with_parents(GLib.path_get_dirname(this._dataPath), 0o755);
 
         this._indicator = new Indicator(this);
         Main.panel.addToStatusArea(this.uuid, this._indicator, 0, 'right');
+        this._indicator.menu.connect('open-state-changed', () => this._syncSystem());
 
         this._desk = vbox({style_class: 'masu-desk', reactive: false});
         Main.layoutManager._backgroundGroup.add_child(this._desk);
@@ -122,12 +145,20 @@ export default class MasuExtension extends Extension {
         this._alive = false;
         this._client.destroy();
         this._client = null;
-        for (const id of [this._tickId, this._fetchId, ...this._sources]) {
+        this._hermes.destroy();
+        this._hermes = null;
+        this._hermesMonitor?.cancel();
+        this._hermesMonitor = null;
+        this._system?.destroy();
+        this._system = null;
+        this._sys = null;
+        this._sysViews = [];
+        for (const id of [this._tickId, this._fetchId, this._sysId, ...this._sources]) {
             if (id)
                 GLib.source_remove(id);
         }
         this._sources.clear();
-        this._tickId = this._fetchId = 0;
+        this._tickId = this._fetchId = this._sysId = 0;
         for (const m of [this._cfgMonitor, this._dataMonitor])
             m?.cancel();
         this._cfgMonitor = this._dataMonitor = null;
@@ -160,6 +191,8 @@ export default class MasuExtension extends Extension {
 
     async _start() {
         await this._loadConfig();
+        this._syncHermes();
+        this._syncSystem();
         await this._reload(true);
         await this.fetchNow(false);
     }
@@ -220,6 +253,8 @@ export default class MasuExtension extends Extension {
         const before = JSON.stringify(this._cfg.accounts);
         if (!await this._loadConfig())
             return;
+        this._syncHermes();
+        this._syncSystem();
         this._rebuild();
         if (JSON.stringify(this._cfg.accounts) !== before)
             await this.fetchNow(true);
@@ -231,9 +266,203 @@ export default class MasuExtension extends Extension {
             cfg[key] = value;
             await this._client.saveConfig(cfg);
             await this._loadConfig();
+            this._syncSystem();
             this._rebuild();
         } catch (e) {
             this._logError(e);
+        }
+    }
+
+    // ------------------------------------------------------------ Hermes Agent
+    _hermesOn() {
+        return this._cfg.hermes_integration === true && Boolean(this._hermes?.command());
+    }
+
+    _syncHermes() {
+        if (!this._hermesOn()) {
+            this._hermesMonitor?.cancel();
+            this._hermesMonitor = null;
+            this._hermesDir = null;
+            return;
+        }
+        if (this._hermesMonitor)
+            return;
+        // `hermes config get` takes a few seconds, so read it again only when Hermes' config changes.
+        this._hermesMonitor = this._monitor(this._hermes.configPath, () => this._readHermes());
+        this._readHermes().catch(e => this._logError(e));
+    }
+
+    async _readHermes() {
+        if (this._hermesReading || !this._hermesOn())
+            return;
+        this._hermesReading = true;
+        let dir = null;
+        try {
+            dir = await this._hermes.current();
+        } catch (e) {
+            this._logError(e);
+        } finally {
+            this._hermesReading = false;
+        }
+        if (this._alive && dir !== this._hermesDir) {
+            this._hermesDir = dir;
+            this._rebuild();
+        }
+    }
+
+    _hermesEligible(acc) {
+        return this._hermesOn() && !acc.desktop_app && acc.source !== 'desktop' && acc.logged_in !== false;
+    }
+
+    _isHermes(acc) {
+        return this._hermesDir !== null && this._hermesEligible(acc) &&
+            this._hermes.normalize(acc.config_dir) === this._hermesDir;
+    }
+
+    async _useInHermes(acc) {
+        this._hermesBusy = acc.key;
+        this._rebuild();
+        try {
+            this._hermesDir = await this._hermes.use(acc.config_dir);
+            Main.notify(`Hermes Agent now uses ${acc.name}`, `${acc.config_dir}. Applies from its next message.`);
+        } catch (e) {
+            this._logError(e);
+            if (this._alive)
+                Main.notify('Masu could not switch Hermes Agent', e.message ?? String(e));
+        } finally {
+            this._hermesBusy = null;
+        }
+        if (this._alive)
+            this._rebuild();
+    }
+
+    _hermesItem(acc) {
+        if (this._hermesBusy === acc.key) {
+            const item = new PopupMenu.PopupMenuItem('Switching Hermes Agent…', {reactive: false, can_focus: false});
+            item.label.add_style_class_name('masu-dim');
+            return item;
+        }
+        if (this._isHermes(acc)) {
+            const item = new PopupMenu.PopupBaseMenuItem({activate: false, hover: false, can_focus: false});
+            item.add_child(new St.Label({text: '◆  Hermes Agent uses this account', style_class: 'masu-hermes-text'}));
+            return item;
+        }
+        const item = new PopupMenu.PopupMenuItem('Use in Hermes Agent');
+        item.sensitive = this._hermesBusy === null;
+        item.connect('activate', () => this._useInHermes(acc).catch(e => this._logError(e)));
+        item.connect('key-focus-in', () => this._reveal(item));
+        return item;
+    }
+
+    // Scroll a row that got keyboard focus into the visible part of a long menu.
+    _reveal(actor) {
+        const scroll = this._indicator?.scroll;
+        const adjustment = scroll?.vadjustment ?? scroll?.vscroll?.adjustment;
+        if (!adjustment)
+            return;
+        const [, top] = scroll.get_transformed_position();
+        const [, y] = actor.get_transformed_position();
+        const below = y + actor.height - (top + scroll.height);
+        if (y < top)
+            adjustment.value -= top - y;
+        else if (below > 0)
+            adjustment.value += below;
+    }
+
+    // ------------------------------------------------------------ this computer
+    _systemOn() {
+        return this._cfg.system_stats === true;
+    }
+
+    // Reads happen only while the block can be seen: on the desktop card, or in the open menu.
+    _syncSystem() {
+        if (!this._alive)
+            return;
+        const visible = this._systemOn() && (this._cfg.desktop_widget !== false || this._indicator?.menu.isOpen);
+        if (visible && !this._sysId) {
+            this._system ??= new SystemMeter();
+            this._readSystem();
+            this._later(2, () => this._readSystem()); // CPU use needs two readings
+            this._sysId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, SYSTEM_SEC, () => {
+                this._readSystem();
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!visible && this._sysId) {
+            GLib.source_remove(this._sysId);
+            this._sysId = 0;
+        }
+        if (!this._systemOn() && this._system) {
+            this._system.destroy();
+            this._system = null;
+            this._sys = null;
+        }
+    }
+
+    _readSystem() {
+        const meter = this._system;
+        if (!meter || this._sysReading)
+            return;
+        this._sysReading = true;
+        meter.read().then(reading => {
+            if (this._alive && this._system === meter) {
+                this._sys = reading;
+                this._updateSystem();
+            }
+        }).catch(e => this._logError(e)).finally(() => {
+            this._sysReading = false;
+        });
+    }
+
+    _systemRow(title, width) {
+        const row = vbox({style_class: 'masu-limit'});
+        const top = new St.BoxLayout();
+        top.add_child(new St.Label({text: title, style_class: 'masu-limit-label', x_expand: true}));
+        const pct = new St.Label({style_class: 'masu-pct masu-dim-text'});
+        top.add_child(pct);
+        row.add_child(top);
+        const track = new St.Widget({style_class: 'masu-bar', style: `width: ${width}px;`, x_align: Clutter.ActorAlign.START});
+        const fill = new St.Widget({style_class: 'masu-bar-fill'});
+        track.add_child(fill);
+        row.add_child(track);
+        const detail = new St.Label({style_class: 'masu-dim'});
+        row.add_child(detail);
+        return {row, pct, fill, detail};
+    }
+
+    _systemBox(width) {
+        const box = vbox({style_class: 'masu-acct', style: `width: ${width}px;`});
+        box.add_child(new St.Label({text: 'This computer', style_class: 'masu-acct-name'}));
+        const view = {width, ram: this._systemRow('RAM', width), swap: this._systemRow('Swap', width), cpu: this._systemRow('CPU', width)};
+        view.note = wrapLabel('', 'masu-err');
+        for (const part of [view.ram, view.swap, view.cpu])
+            box.add_child(part.row);
+        box.add_child(view.note);
+        this._sysViews.push(view);
+        return box;
+    }
+
+    _setSystemRow(part, width, reading, level, detail) {
+        const known = Boolean(reading);
+        const percent = known ? reading.percent : 0;
+        part.pct.text = known ? `${Math.round(percent)}%` : '…';
+        part.pct.style_class = known ? `masu-pct masu-${level}-text` : 'masu-pct masu-dim-text';
+        part.fill.style_class = `masu-bar-fill masu-${level}`;
+        part.fill.style = `width: ${Math.max(0, Math.min(width, Math.round(width * percent / 100)))}px;`;
+        part.detail.text = detail;
+        part.detail.visible = detail !== '';
+    }
+
+    _updateSystem() {
+        const s = this._sys;
+        const level = s?.memory?.level ?? 'ok';
+        const note = memoryNote(s?.memory);
+        for (const view of this._sysViews) {
+            this._setSystemRow(view.ram, view.width, s?.ram, level, s?.ram ? fmtOf(s.ram.used, s.ram.total) : '');
+            view.swap.row.visible = !s || Boolean(s.swap); // a computer without swap gets no swap line
+            this._setSystemRow(view.swap, view.width, s?.swap, level, s?.swap ? fmtOf(s.swap.used, s.swap.total) : '');
+            this._setSystemRow(view.cpu, view.width, s?.cpu, s?.cpu?.level ?? 'ok', '');
+            view.note.text = note;
+            view.note.visible = note !== '';
         }
     }
 
@@ -382,8 +611,13 @@ export default class MasuExtension extends Extension {
             head.add_child(new St.Label({text: acc.plan, style_class: 'masu-plan', y_align: Clutter.ActorAlign.CENTER}));
         box.add_child(head);
 
-        if (acc.email) {
-            box.add_child(new St.Label({text: acc.email, style_class: 'masu-dim'}));
+        const hermes = this._isHermes(acc);
+        if (acc.email || hermes) {
+            const line = new St.BoxLayout({style_class: 'masu-acct-head'});
+            line.add_child(new St.Label({text: acc.email || '', style_class: 'masu-dim', x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+            if (hermes)
+                line.add_child(new St.Label({text: '◆ Hermes', style_class: 'masu-hermes-pill', y_align: Clutter.ActorAlign.CENTER}));
+            box.add_child(line);
         } else if (acc.source === 'desktop' && acc.fetched_at && !acc.error) {
             box.add_child(new St.Label({
                 text: `from the Claude desktop app · ${this._fmtWhen(acc.fetched_at)}`,
@@ -440,6 +674,7 @@ export default class MasuExtension extends Extension {
         if (!this._indicator)
             return;
         this._ticks = [];
+        this._sysViews = [];
         const accounts = this._data?.accounts || [];
 
         // top bar
@@ -466,7 +701,14 @@ export default class MasuExtension extends Extension {
             }
             const label = new St.Label({text: text(), style_class: `masu-panel-pct ${cls}`, y_align: Clutter.ActorAlign.CENTER});
             this._ticks.push({label, text});
-            labels.add_child(label);
+            if (this._isHermes(acc)) {
+                const pair = new St.BoxLayout({style_class: 'masu-panel-pair', y_align: Clutter.ActorAlign.CENTER});
+                pair.add_child(label);
+                pair.add_child(new St.Label({text: '◆', style_class: 'masu-hermes-mark', y_align: Clutter.ActorAlign.CENTER}));
+                labels.add_child(pair);
+            } else {
+                labels.add_child(label);
+            }
         }
 
         // dropdown
@@ -483,7 +725,13 @@ export default class MasuExtension extends Extension {
             if (i > 0)
                 section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
             add(this._accountBox(acc, 280));
+            if (this._hermesEligible(acc))
+                section.addMenuItem(this._hermesItem(acc));
         });
+        if (this._systemOn()) {
+            section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            add(this._systemBox(280));
+        }
 
         // desktop card
         const showDesk = this._cfg.desktop_widget !== false;
@@ -503,6 +751,9 @@ export default class MasuExtension extends Extension {
             this._desk.add_child(this._emptyBox(250));
         for (const acc of accounts)
             this._desk.add_child(this._accountBox(acc, 250));
+        if (this._systemOn())
+            this._desk.add_child(this._systemBox(250));
+        this._updateSystem();
         this._desk.visible = showDesk;
         this._setStatus();
         this._placeDesk();

@@ -19,10 +19,10 @@ jobs:
       - name: Check sources
         run: |
           python3 -m py_compile packaging/release-notes.py
-          for f in extension/*.js extension/lib/*.js cli/*.js integrations/cosmic/*.js tests/shot-helper/*.js; do
+          for f in extension/*.js extension/lib/*.js cli/*.js integrations/cosmic/*.js tests/*.js tests/shot-helper/*.js; do
             node --check --input-type=module < "$f"
           done
-          bash -n packaging/build.sh tests/headless-test.sh tests/estimate-test.sh integrations/cosmic/install.sh
+          bash -n packaging/build.sh tests/headless-test.sh tests/estimate-test.sh tests/demo-test.sh integrations/cosmic/install.sh
       - name: Lint with GNOME Shell's ESLint rules
         run: npm install --no-audit --no-fund && npm run lint
       - name: Build
@@ -71,6 +71,8 @@ jobs:
           masu --version
           runuser -u nobody -- env HOME=/tmp/masu-cli MASU_DEMO=1 masu
           bash tests/estimate-test.sh masu
+          bash tests/demo-test.sh masu
+          gjs -m tests/system-test.js /usr/share/gnome-shell/extensions/masu@akashd7.github.io/lib/system.js
       - name: Boot GNOME Shell with Masu
         run: |
           # GNOME Shell needs a system bus (containers have none). Without /run/systemd/seats

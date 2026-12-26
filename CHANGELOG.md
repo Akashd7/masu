@@ -4,6 +4,15 @@ All notable changes to Masu are listed here. Versions follow [Semantic Versionin
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
+- This computer: an optional block (Settings → Display → This computer, off by default) shows RAM, swap and CPU use in the menu and on the desktop card. It is read from `/proc` every 5 seconds, and only while the block is on screen. RAM and swap turn orange or red when programs have to wait for memory (the kernel's pressure numbers), not when they are merely full.
+- Fixed: with several accounts the menu could be taller than the screen, which pushed Refresh now and Settings off it. The account list now scrolls.
+- Fixed: `MASU_DEMO=1` wrote its made-up accounts to `~/.cache/masu/usage.json`, so the top bar showed them and an account whose login had expired kept them as its last numbers. Demo data is no longer written anywhere, and a cache written this way by an older version is ignored.
+
+## [1.2.0] - 2026-12-06
+
+- Hermes Agent: an optional setting (Settings → Accounts → Hermes Agent, off by default) adds “Use in Hermes Agent” under each Claude Code account in the menu. It switches which Claude Code login Hermes Agent's Claude subscription provider uses, through `hermes config set`. The account in use is marked with ◆ in the top bar and a “Hermes” badge in the menu and on the desktop card. Masu reads the setting again whenever Hermes' `config.yaml` changes, so switches made elsewhere show up too.
 - COSMIC (Pop!_OS 24.04) support: Masu as a plugin for the cbar panel applet, with a one-command installer (`integrations/cosmic/install.sh`). CI runs the installer on Ubuntu 24.04.
 
 ## [1.1.1] - 2026-11-30

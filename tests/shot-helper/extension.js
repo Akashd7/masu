@@ -61,11 +61,39 @@ export default class ShotHelper extends Extension {
             indicator: Boolean(ind),
             labels: ind?.labels?.get_children().map(l => l.text) ?? [],
         };
+        // The optional "This computer" block: its latest reading and what its views show.
+        const masu = ext?.stateObj;
+        if (masu?._cfg?.system_stats === true) {
+            result.system = {
+                reading: masu._sys,
+                blocks: masu._sysViews.length,
+                ram_labels: masu._sysViews.map(v => v.ram.pct.text),
+            };
+        }
         console.log(`SHOT result ${JSON.stringify(result)}`);
         if (ind) {
             ind.menu.open(false);
             await sleep(2);
             await shot('menu');
+            // A long account list must scroll instead of pushing the last rows off the screen.
+            const monitor = Main.layoutManager.primaryMonitor;
+            const rows = ind.menu.box.get_children();
+            const last = rows[rows.length - 1];
+            const adjustment = ind.scroll.vadjustment ?? ind.scroll.vscroll?.adjustment;
+            result.menu = {
+                screen_bottom: monitor.y + monitor.height,
+                last_row_bottom: Math.round(last.get_transformed_position()[1] + last.height),
+                list_height: Math.round(ind.section.actor.get_preferred_height(-1)[1]),
+                list_shown: Math.round(ind.scroll.height),
+                can_scroll: adjustment ? Math.round(adjustment.upper - adjustment.page_size) : null,
+            };
+            if (masu && adjustment && result.menu.can_scroll > 0) {
+                const items = ind.section.actor.get_children();
+                masu._reveal(items[items.length - 1]);
+                result.menu.scrolled_to_end = Math.round(adjustment.value) === result.menu.can_scroll;
+                await sleep(1);
+                await shot('menu-end');
+            }
             ind.menu.close(false);
         }
         if (PREFS) {

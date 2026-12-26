@@ -14,7 +14,7 @@ BUILD=$ROOT/build
 rm -rf "$DIST" "$BUILD"
 mkdir -p "$DIST" "$BUILD"
 # Everything the extension needs, and nothing else (extensions.gnome.org reviews the zip).
-FILES=(metadata.json extension.js prefs.js stylesheet.css lib/usage.js icons/masu.svg icons/masu-symbolic.svg)
+FILES=(metadata.json extension.js prefs.js stylesheet.css lib/usage.js lib/hermes.js lib/system.js icons/masu.svg icons/masu-symbolic.svg)
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
 
 # ---- GNOME extension zip (installable with `gnome-extensions install`)

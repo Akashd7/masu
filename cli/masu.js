@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // `masu` terminal command, installed by the .deb package. It uses the same
 // code as the extension (lib/usage.js) and writes the same cache file, so the
-// top bar updates when you run it.
+// top bar updates when you run it. Demo data (MASU_DEMO=1) is only printed.
 
 import GLib from 'gi://GLib';
 import System from 'system';
@@ -14,7 +14,7 @@ const HELP = `masu: multi-Claude usage tracker
   masu --json        fetch and print the raw JSON
   masu --detect      list the Claude accounts found on this computer
   masu --version     print the version
-  MASU_DEMO=1 masu   made-up data, for screenshots`;
+  MASU_DEMO=1 masu   made-up data, for screenshots (never saved)`;
 
 function findLibrary() {
     const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);

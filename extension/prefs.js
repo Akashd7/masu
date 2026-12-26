@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Masu settings window. Everything is stored in ~/.config/masu/config.json,
-// which the extension and masu_fetch.py watch and read.
+// which the extension watches and reads.
 
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
@@ -10,6 +10,7 @@ import GLib from 'gi://GLib';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {DEFAULTS, MasuClient, accountKey} from './lib/usage.js';
+import {HermesLink} from './lib/hermes.js';
 
 const METRICS = [['session', 'Session (5h)'], ['weekly', 'Weekly'], ['highest', 'Highest limit']];
 const POSITIONS = [['top-right', 'Top right'], ['top-left', 'Top left'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left']];
@@ -148,6 +149,21 @@ export default class MasuPreferences extends ExtensionPreferences {
         page.add(this._group);
         this._rows = [];
         this._fillAccounts();
+
+        const installed = Boolean(new HermesLink(this._client.paths.home).command());
+        const hermes = new Adw.PreferencesGroup({
+            title: 'Hermes Agent',
+            description: 'For Hermes Agent’s Claude subscription provider. Masu changes only Hermes’ own setting, through the hermes config set command, never a Claude login. The switch applies from Hermes’ next message.',
+        });
+        hermes.add(this._switch('Choose the account Hermes Agent uses',
+            installed
+                ? 'Adds “Use in Hermes Agent” under each Claude Code account in the menu, and marks the one in use with ◆ in the top bar'
+                : 'The hermes command was not found on this computer',
+            this._cfg.hermes_integration === true, v => {
+                this._cfg.hermes_integration = v;
+                this._save();
+            }));
+        page.add(hermes);
 
         const help = new Adw.PreferencesGroup({
             title: 'Add another Claude Code account',
@@ -336,7 +352,13 @@ export default class MasuPreferences extends ExtensionPreferences {
         desk.add(this._combo('Position', null, POSITIONS, c.desktop_position, v => set('desktop_position', v)));
         page.add(desk);
 
-        const colors = new Adw.PreferencesGroup({title: 'Colors', description: 'Green below the warning level, orange from it, red from the critical level.'});
+        const system = new Adw.PreferencesGroup({title: 'This computer'});
+        system.add(this._switch('Show RAM, swap and CPU',
+            'In the menu and on the desktop card. RAM and swap change colour when programs have to wait for memory, not when they are merely full.',
+            c.system_stats === true, v => set('system_stats', v)));
+        page.add(system);
+
+        const colors = new Adw.PreferencesGroup({title: 'Colors', description: 'For Claude limits: green below the warning level, orange from it, red from the critical level.'});
         colors.add(this._spin('Warning at', 'Percent used', 1, 100, c.warn_at, v => set('warn_at', v)));
         colors.add(this._spin('Critical at', 'Percent used', 1, 100, c.crit_at, v => set('crit_at', v)));
         page.add(colors);

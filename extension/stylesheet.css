@@ -42,6 +42,19 @@
 .masu-err { color: #ffbe6f; font-size: 0.88em; }
 .masu-mono { font-family: monospace; font-size: 0.8em; }
 
+/* Hermes Agent */
+.masu-panel-pair { spacing: 3px; }
+.masu-hermes-mark { color: #99c1f1; font-size: 0.85em; }
+.masu-hermes-text { color: #99c1f1; font-size: 0.92em; }
+.masu-hermes-pill {
+  font-size: 0.78em;
+  font-weight: bold;
+  color: #99c1f1;
+  border: 1px solid rgba(153, 193, 241, 0.55);
+  border-radius: 6px;
+  padding: 0 5px;
+}
+
 /* desktop card */
 .masu-desk {
   color: #ffffff;

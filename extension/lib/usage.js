@@ -15,7 +15,7 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Soup from 'gi://Soup?version=3.0';
 
-export const VERSION = '1.1.1';
+export const VERSION = '1.3.0';
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const WEEK = 7 * 86400;
@@ -33,6 +33,8 @@ export const DEFAULTS = {
     desktop_position: 'top-right', // top-right | top-left | bottom-right | bottom-left
     warn_at: 60,
     crit_at: 85,
+    hermes_integration: false, // show and switch the Claude Code login Hermes Agent uses
+    system_stats: false, // RAM, swap and CPU of this computer in the menu and on the desktop card
 };
 
 // ---------------------------------------------------------------- helpers
@@ -663,19 +665,25 @@ export class MasuClient {
     /**
      * Fetch every enabled account and write ~/.cache/masu/usage.json.
      *
+     * With MASU_DEMO set, the made-up accounts are returned and the cache file
+     * is left alone, so they never replace or mix with real numbers.
+     *
      * @param {object} [options] - options
      * @param {boolean} [options.force] - user-requested refresh (shorter minimum gap)
-     * @returns {Promise<{data: object, text: string}>} the data and the exact text written
+     * @returns {Promise<{data: object, text: string}>} the data and its JSON text (what is written
+     *     to the cache, except in demo mode)
      */
     async collect({force = false} = {}) {
-        const cfg = await this.loadConfig();
-        const prevData = await readJson(this.paths.cache, this.cancellable);
-        const prev = new Map((prevData?.accounts || []).filter(a => a?.key).map(a => [a.key, a]));
         const demo = Boolean(GLib.getenv('MASU_DEMO'));
         let accounts = [];
         if (demo) {
             accounts = demoAccounts();
         } else {
+            const cfg = await this.loadConfig();
+            const prevData = await readJson(this.paths.cache, this.cancellable);
+            // Masu 1.2.0 and older wrote demo data to the cache. Never keep it as an account's last numbers.
+            const prevAccounts = prevData?.demo ? [] : prevData?.accounts || [];
+            const prev = new Map(prevAccounts.filter(a => a?.key).map(a => [a.key, a]));
             for (const acc of cfg.accounts) {
                 if (acc.enabled === false)
                     continue;
@@ -693,7 +701,8 @@ export class MasuClient {
         }
         const data = {version: VERSION, updated_at: Math.floor(Date.now() / 1000), demo, accounts};
         const text = `${JSON.stringify(data, null, 2)}\n`;
-        await writeFile(this.paths.cache, text, this.cancellable);
+        if (!demo)
+            await writeFile(this.paths.cache, text, this.cancellable);
         return {data, text};
     }
 }

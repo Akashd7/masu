@@ -43,6 +43,8 @@ If you use more than one Claude account (work and personal, a Team seat and a Ma
 - **Resilient:** keeps the last numbers (marked *cached*) when offline, and backs off on its own when the usage service rate-limits.
 - **Read-only and local:** no servers, no telemetry, and it never writes, refreshes or uploads your login.
 - **`masu` terminal command** for the same numbers in a shell.
+- **This computer (optional, off by default).** RAM, swap and CPU use under your accounts, in the menu and on the desktop card. RAM and swap turn orange or red when programs have to wait for memory, not just because they are full.
+- **Hermes Agent (optional, off by default).** Choose which of your Claude Code logins [Hermes Agent](https://github.com/NousResearch/hermes-agent) uses, from the Masu menu; the one in use is marked ◆ in the top bar. Masu changes only Hermes' setting (`hermes config set`), never a Claude login.
 
 ## Install
 
@@ -107,6 +109,8 @@ Limits belong to the account, not the app: each account's numbers include everyt
 
 Everything is plain GJS (GNOME's JavaScript): `lib/usage.js` collects the numbers asynchronously and caches them in `~/.cache/masu/usage.json`, and the extension draws them. The `masu` command uses the same code.
 
+The optional "This computer" block is separate (`lib/system.js`). It reads `/proc/meminfo`, `/proc/stat` and `/proc/pressure/memory` every 5 seconds while the block is on screen, and keeps nothing.
+
 ## Privacy and security
 
 - Runs entirely on your computer. The only network request goes to `api.anthropic.com`, to ask for your own usage.
@@ -128,6 +132,8 @@ Everything is in the settings window (top-bar menu → **Settings**) and is save
 | `desktop_position` | `top-right` | `top-right`, `top-left`, `bottom-right` or `bottom-left` |
 | `warn_at` / `crit_at` | `60` / `85` | Percentages where colours turn orange and red |
 | `interval_sec` | `180` | Seconds between checks (minimum 60) |
+| `system_stats` | `false` | Show this computer's RAM, swap and CPU use |
+| `hermes_integration` | `false` | Show and switch the Claude Code login Hermes Agent uses |
 
 ## Terminal
 
@@ -135,7 +141,7 @@ Everything is in the settings window (top-bar menu → **Settings**) and is save
 masu               fetch and print a summary
 masu --json        the same, as JSON
 masu --detect      list the Claude accounts found on this computer
-MASU_DEMO=1 masu   made-up data, for screenshots
+MASU_DEMO=1 masu   made-up data, for screenshots (never saved)
 ```
 
 The command comes with the .deb package. From a source checkout, run `gjs -m cli/masu.js`.
@@ -153,6 +159,8 @@ The command comes with the .deb package. From a source checkout, run `gjs -m cli
 ```bash
 ./packaging/build.sh                                   # dist/: .deb, .zip, SHA256SUMS
 tests/headless-test.sh out --src extension --prefs     # boots an invisible GNOME Shell with demo data
+gjs -m tests/system-test.js                            # RAM, swap and CPU readings on made-up /proc files
+tests/estimate-test.sh && tests/demo-test.sh           # reset estimates; demo data stays out of the cache
 ```
 
 The headless test uses its own D-Bus session, XDG folders and settings backend, so it does not touch your running desktop. CI runs it against GNOME 46–51 on every push, and pushing a `v*` tag publishes a release.

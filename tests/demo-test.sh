@@ -12,7 +12,8 @@ trap 'rm -rf "$T"' EXIT
 H=$T/home
 CACHE=$H/.cache/masu/usage.json
 mkdir -p "$H/.config/masu" "$H/.cache/masu" "$H/.claude"
-masu() { HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_CACHE_HOME="$H/.cache" "${MASU[@]}" "$@"; }
+# Not named `masu`: the command under test can be called that, and the function would then call itself.
+run_masu() { HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_CACHE_HOME="$H/.cache" "${MASU[@]}" "$@"; }
 fail() { echo "FAIL  $1"; exit 1; }
 
 # An account whose login has expired: Masu shows its last numbers and makes no network request.
@@ -26,7 +27,7 @@ real='{"version": "1.3.0", "updated_at": 1700000000, "demo": false, "accounts": 
 
 echo "$real" > "$CACHE"
 before=$(sha256sum < "$CACHE")
-MASU_DEMO=1 masu --json > "$T/demo.json"
+MASU_DEMO=1 run_masu --json > "$T/demo.json"
 python3 - "$T/demo.json" <<'EOF' || fail "demo run prints the demo accounts"
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -36,7 +37,7 @@ EOF
 echo "PASS  demo run leaves the cache alone"
 
 rm -rf "$H/.cache" "$H/.config/masu/config.json"
-MASU_DEMO=1 masu > /dev/null
+MASU_DEMO=1 run_masu > /dev/null
 [ ! -e "$CACHE" ] || fail "demo run created a cache file"
 [ ! -e "$H/.config/masu/config.json" ] || fail "demo run created a settings file"
 echo "PASS  demo run creates no files"
@@ -57,13 +58,13 @@ cat > "$H/.config/masu/config.json" <<'EOF'
 {"accounts": [{"name": "Work", "short": "W", "config_dir": "~/.claude", "desktop_app": false}]}
 EOF
 echo "$real" > "$CACHE"
-masu --json > "$T/out.json"
+run_masu --json > "$T/out.json"
 check_last_numbers "$T/out.json" 12 || fail "an expired login keeps its real last numbers"
 echo "PASS  an expired login keeps its real last numbers"
 
 # What Masu 1.2.0 and older left behind after a demo run.
 echo "$real" | sed -e 's/"demo": false/"demo": true/' -e 's/"percent": 12/"percent": 34/' > "$CACHE"
-masu --json > "$T/out.json"
+run_masu --json > "$T/out.json"
 check_last_numbers "$T/out.json" none || fail "demo numbers from an old cache are not kept"
 check_last_numbers "$CACHE" none || fail "the cache is rewritten without them"
 echo "PASS  demo numbers from an old cache are not kept"
